@@ -3,22 +3,26 @@
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
 
-function easeInOutSine(t: number): number {
-  return -(Math.cos(Math.PI * t) - 1) / 2;
+// Ultra-smooth quintic S-curve (zero acceleration discontinuity at start & end)
+function smootherstep(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * x * (x * (x * 6 - 15) + 10);
 }
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-// Cinema4D / Octane-style soft subsurface-scattered satin-clay shader
+// Cinema4D / Redshift-style 3-point softbox subsurface-clay shader with depth-based ambient occlusion
 const VERTEX_SHADER = `
   varying vec3 vNormal;
   varying vec3 vViewPos;
   varying float vAlong;
+  varying float vWorldZ;
 
   void main() {
     vAlong = uv.x;
+    vWorldZ = position.z;
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     vViewPos = -mvPos.xyz;
     vNormal = normalize(normalMatrix * normal);
@@ -35,46 +39,46 @@ const FRAGMENT_SHADER = `
   varying vec3 vNormal;
   varying vec3 vViewPos;
   varying float vAlong;
+  varying float vWorldZ;
 
   void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(vViewPos);
 
-    // Key studio softbox light (top-right-front) + fill light (bottom-left)
-    vec3 L1 = normalize(vec3(0.55, 0.72, 0.85));
-    vec3 L2 = normalize(vec3(-0.65, -0.35, 0.65));
+    // 3-point softbox studio rig (overhead key, warm floor bounce, cool-ivory rim)
+    vec3 LKey = normalize(vec3(0.45, 0.78, 0.85));
+    vec3 LBounce = normalize(vec3(-0.55, -0.65, 0.55));
+    vec3 LRim = normalize(vec3(-0.35, 0.55, -0.75));
 
-    // Soft wrap diffuse (eliminates harsh dark shadows, gives plush clay volume)
-    float wrap1 = clamp((dot(N, L1) + 0.55) / 1.55, 0.0, 1.0);
-    float wrap2 = clamp((dot(N, L2) + 0.65) / 1.65, 0.0, 1.0);
-    float diffuse = smoothstep(0.0, 1.0, wrap1 * 0.78 + wrap2 * 0.28);
+    // Plush wrapped diffuse (no harsh shadows)
+    float keyDiff = clamp((dot(N, LKey) + 0.6) / 1.6, 0.0, 1.0);
+    float bounceDiff = clamp((dot(N, LBounce) + 0.7) / 1.7, 0.0, 1.0);
+    float diffuse = smoothstep(0.0, 1.0, keyDiff * 0.76 + bounceDiff * 0.30);
 
-    // Subsurface scattering tint in mid-shadow transition
-    vec3 col = mix(uShadowColor, uBaseColor, diffuse);
+    // Subtle depth occlusion so receding bends feel naturally behind foreground arcs
+    float depthFactor = clamp((vWorldZ + 2.0) / 4.2, 0.0, 1.0);
+    vec3 col = mix(uShadowColor, uBaseColor, diffuse * (0.86 + 0.14 * depthFactor));
 
-    // Soft satin specular sheen (broad, smooth studio softbox reflection)
-    vec3 H = normalize(L1 + V);
-    float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.34;
-    col = mix(col, uHighlightColor, spec);
+    // Dual-lobe satin specular (broad soft glow + crisp silk highlight)
+    vec3 H = normalize(LKey + V);
+    float broadSpec = pow(max(dot(N, H), 0.0), 14.0) * 0.22;
+    float tightSpec = pow(max(dot(N, H), 0.0), 46.0) * 0.20;
+    col = mix(col, uHighlightColor, clamp(broadSpec + tightSpec, 0.0, 0.42));
 
-    // Luminous milky Fresnel rim (exact translucent edge glow from yourcreative.com.au)
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.35);
-    col = mix(col, uRimColor, fresnel * 0.52);
+    // Luminous milky translucent Fresnel rim (yourcreative.com.au signature clay glow)
+    float ndv = max(dot(N, V), 0.0);
+    float fresnel = pow(1.0 - ndv, 2.2);
+    float backRim = clamp(dot(N, LRim) * 0.5 + 0.5, 0.0, 1.0);
+    col = mix(col, uRimColor, fresnel * (0.44 + 0.22 * backRim));
 
-    // Gentle longitudinal gradient for extra sculptural depth
-    float tipGlow = smoothstep(0.0, 0.25, vAlong) * smoothstep(1.0, 0.75, vAlong);
-    col = mix(col, uHighlightColor, (1.0 - tipGlow) * 0.08);
+    // Soft studio tip sheen
+    float midMask = smoothstep(0.0, 0.2, vAlong) * smoothstep(1.0, 0.8, vAlong);
+    col = mix(col, uHighlightColor, (1.0 - midMask) * 0.06);
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-/**
- * Seamless single-mesh rounded-cap capsule-tube updated in-place via Parallel Transport (Bishop frames):
- * - Zero seam between tube body and hemispherical end-caps
- * - Zero Frenet-frame twist/kink on any S-curve
- * - Zero per-frame geometry allocation / GC stutter
- */
 function createSeamlessTubeMesh(
   lengthSegs: number,
   radialSegs: number,
@@ -117,9 +121,11 @@ function createSeamlessTubeMesh(
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
 
-  // Scratch vectors (zero per-frame allocations)
+  // Pre-allocated scratch vectors — 0 heap allocations per frame
   const samplePts: THREE.Vector3[] = Array.from({ length: ringCount }, () => new THREE.Vector3());
   const tangents: THREE.Vector3[] = Array.from({ length: ringCount }, () => new THREE.Vector3());
+  const upY = new THREE.Vector3(0, 1, 0);
+  const upX = new THREE.Vector3(1, 0, 0);
   const normalVec = new THREE.Vector3();
   const binormalVec = new THREE.Vector3();
   const prevTangent = new THREE.Vector3();
@@ -137,23 +143,19 @@ function createSeamlessTubeMesh(
     phaseIdx: number
   ) => {
     const span = uEnd - uStart;
-    // Reserve ~10% at each end for smooth hemispherical rounded caps
-    const capFrac = 0.08;
+    const capFrac = 0.075;
 
     for (let i = 0; i < ringCount; i++) {
       const frac = i / lengthSegs;
-      // Map frac to curve parameter u, holding ends slightly inward for rounded dome caps
       const bodyFrac = clamp((frac - capFrac) / (1 - 2 * capFrac), 0, 1);
       const u = clamp(uStart + span * bodyFrac, 0, 1);
       curve.getPointAt(u, samplePts[i]);
 
-      // Gentle organic studio float in middle of viewport (0 at off-screen anchors)
       const env = Math.sin(u * Math.PI);
-      samplePts[i].y += Math.sin(elapsed * 0.85 + u * 3.8 + phaseIdx * 2.1) * 0.28 * env;
-      samplePts[i].z += Math.cos(elapsed * 0.65 + u * 3.2 + phaseIdx * 1.5) * 0.22 * env;
+      samplePts[i].y += Math.sin(elapsed * 0.75 + u * 3.4 + phaseIdx * 2.1) * 0.16 * env;
+      samplePts[i].z += Math.cos(elapsed * 0.6 + u * 2.8 + phaseIdx * 1.5) * 0.14 * env;
     }
 
-    // Smooth tangents
     for (let i = 0; i < ringCount; i++) {
       const iPrev = Math.max(0, i - 1);
       const iNext = Math.min(ringCount - 1, i + 1);
@@ -165,9 +167,8 @@ function createSeamlessTubeMesh(
       }
     }
 
-    // Initial perpendicular frame
     prevTangent.copy(tangents[0]);
-    const refUp = Math.abs(prevTangent.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const refUp = Math.abs(prevTangent.y) < 0.9 ? upY : upX;
     normalVec.crossVectors(prevTangent, refUp).normalize();
     binormalVec.crossVectors(prevTangent, normalVec).normalize();
 
@@ -178,7 +179,6 @@ function createSeamlessTubeMesh(
       const frac = i / lengthSegs;
       const T = tangents[i];
 
-      // Parallel transport normalVec from prevTangent -> T (zero twisting!)
       if (i > 0) {
         rotAxis.crossVectors(prevTangent, T);
         const sinA = rotAxis.length();
@@ -192,13 +192,12 @@ function createSeamlessTubeMesh(
         prevTangent.copy(T);
       }
 
-      // Compute seamless hemispherical cap radius & axial bulge
-      let r = baseRadius * (1.0 + 0.08 * Math.sin(frac * Math.PI));
+      let r = baseRadius * (1.0 + 0.05 * Math.sin(frac * Math.PI));
       let axialOffset = 0;
-      let capTilt = 0; // blend normal toward tangent at dome tips
+      let capTilt = 0;
 
       if (frac < capFrac) {
-        const theta = (frac / capFrac) * (Math.PI * 0.5); // 0 at tip -> pi/2 at shoulder
+        const theta = (frac / capFrac) * (Math.PI * 0.5);
         r = baseRadius * Math.sin(theta);
         axialOffset = -baseRadius * Math.cos(theta);
         capTilt = -Math.cos(theta);
@@ -216,7 +215,6 @@ function createSeamlessTubeMesh(
         const cosP = Math.cos(phi);
         const sinP = Math.sin(phi);
 
-        // Radial direction
         vNorm
           .set(0, 0, 0)
           .addScaledVector(normalVec, cosP)
@@ -224,7 +222,6 @@ function createSeamlessTubeMesh(
 
         vPos.copy(capOffset).addScaledVector(vNorm, r);
 
-        // Blend dome normal smoothly toward tangent at hemispherical caps
         if (capTilt !== 0) {
           const radialWeight = Math.sqrt(Math.max(0, 1 - capTilt * capTilt));
           vNorm.multiplyScalar(radialWeight).addScaledVector(T, capTilt).normalize();
@@ -248,13 +245,6 @@ function createSeamlessTubeMesh(
   return { mesh, geometry, updateAlongCurve };
 }
 
-/**
- * Exact yourcreative.com.au-style sequential 3-color 3D sculptural ribbon relay:
- * - 3 plush subsurface-clay 3D ribbons sweep cleanly across the Hero one after another.
- * - Ribbon 1 enters Top-Left -> sweeps across -> hides at Top-Right.
- * - Ribbon 2 immediately emerges from Top-Right -> sweeps across -> hides at Bottom-Left.
- * - Ribbon 3 immediately emerges from Bottom-Left -> sweeps smoothly across -> hides at Top-Left.
- */
 export function HeroRibbon3D() {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -279,7 +269,7 @@ export function HeroRibbon3D() {
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
-    // Exact V1-Draft.mp4 paths mapped to frustum (width ~15.2: -7.6..+7.6, height ~9.5: -4.75..+4.75)
+    // Exact yourcreative.com.au V1-Draft.mp4 paths with smooth, generous curvature
     const paths = [
       // Ribbon 1: Enters Top (x≈35%) -> drops down -> wide CCW cursive loop -> crosses behind -> exits Bottom (x≈42%)
       new THREE.CatmullRomCurve3([
@@ -319,33 +309,28 @@ export function HeroRibbon3D() {
       ]),
     ];
 
-    // 3 luminous subsurface-clay color palettes aligned with Zinicon's White / Brown / Warm-Stone world
     const palettes = [
       {
-        // 1: Soft Warm Terracotta / Coral-Peach
-        base: 0xe39b7b,
-        shadow: 0xbd6e4d,
-        highlight: 0xfff0e6,
-        rim: 0xfdf5ef,
+        base: 0xe6a384,
+        shadow: 0xc27452,
+        highlight: 0xfff3eb,
+        rim: 0xfef7f2,
       },
       {
-        // 2: Soft Satin Zinicon Caramel-Brown
-        base: 0x9b5a3a,
+        base: 0xa2603f,
         shadow: 0x622c14,
-        highlight: 0xebd0be,
-        rim: 0xf6e6db,
+        highlight: 0xf0d7c7,
+        rim: 0xf8ebe2,
       },
       {
-        // 3: Luminous Warm Sand-Stone
-        base: 0xcfc4b8,
-        shadow: 0xa6988a,
+        base: 0xd4c9be,
+        shadow: 0xaba094,
         highlight: 0xffffff,
-        rim: 0xfbf9f6,
+        rim: 0xfcfaf7,
       },
     ];
 
-    // Exact ~108px diameter at 1280x800 (13.5% of 800px viewport height, matching yourcreative.com.au)
-    const TUBE_RADIUS = 0.68;
+    const TUBE_RADIUS = 0.74;
 
     const ribbons = paths.map((curve, idx) => {
       const p = palettes[idx];
@@ -388,9 +373,8 @@ export function HeroRibbon3D() {
     });
     resizeObserver.observe(container);
 
-    // Exact 9-second full loop (3.0s per leg, 3.85s active window -> ~0.85s handoff overlap)
     const LEG_DURATION = 3.0;
-    const ACTIVE_WINDOW = 3.85;
+    const ACTIVE_WINDOW = 3.9;
     const TOTAL_CYCLE = LEG_DURATION * ribbons.length;
     const START_OFFSET = 0.65;
 
@@ -407,10 +391,10 @@ export function HeroRibbon3D() {
 
           if (localTime >= 0 && localTime <= ACTIVE_WINDOW) {
             const p = localTime / ACTIVE_WINDOW;
-            const head = easeInOutSine(clamp(p / 0.56, 0, 1));
-            const tail = easeInOutSine(clamp((p - 0.36) / 0.64, 0, 1));
+            const head = smootherstep(p / 0.56);
+            const tail = smootherstep((p - 0.34) / 0.66);
 
-            if (head - tail > 0.025) {
+            if (head - tail > 0.02) {
               ribbon.updateAlongCurve(ribbon.curve, tail, head, TUBE_RADIUS, elapsed, idx);
               ribbon.mesh.visible = true;
             } else {
@@ -421,8 +405,8 @@ export function HeroRibbon3D() {
           }
         });
 
-        camera.position.x += (pointerX * 1.2 - camera.position.x) * 0.035;
-        camera.position.y += (-pointerY * 0.9 - camera.position.y) * 0.035;
+        camera.position.x += (pointerX * 1.1 - camera.position.x) * 0.04;
+        camera.position.y += (-pointerY * 0.85 - camera.position.y) * 0.04;
         camera.lookAt(0, 0, 0);
 
         renderer.render(scene, camera);
