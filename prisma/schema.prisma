@@ -1,0 +1,92 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Inquiry {
+  id            String   @id @default(cuid())
+  referenceCode String   @unique
+  name          String
+  email         String
+  company       String?
+  services      String   // JSON array of selected pillars/modules
+  budgetRange   String
+  timeline      String
+  message       String
+  estimatedMin  Int?
+  estimatedMax  Int?
+  status        String   @default("NEW") // NEW, REVIEWED, SCHEDULED
+  createdAt     DateTime @default(now())
+}
+
+model RoiEstimate {
+  id             String   @id @default(cuid())
+  email          String?
+  teamSize       Int
+  weeklyHours    Int
+  hourlyRate     Int
+  bottleneck     String
+  annualSavings  Int
+  hoursReclaimed Int
+  paybackMonths  Float
+  createdAt      DateTime @default(now())
+}
+
+model Blueprint {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  title          String
+  category       String   // WEBSITE, SOFTWARE, AI_AUTOMATION, FULL_SYSTEM
+  clientIndustry String
+  summary        String
+  beforeMetric   String
+  afterMetric    String
+  timelineWeeks  Int
+  stack          String   // JSON array of tech stack strings
+  architecture   String   // JSON array of { step, layer, detail }
+  featured       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+}
+
+model ClientProject {
+  id              String        @id @default(cuid())
+  clientName      String
+  projectName     String
+  accessCode      String        @unique
+  status          String        @default("ON_TRACK") // ON_TRACK, IN_REVIEW, LIVE
+  uptimePercent   Float         @default(99.94)
+  monthlyApiSpend Float         @default(42.5)
+  monthlyApiCap   Float         @default(150.0)
+  repoOwner       String        @default("Client GitHub Organization")
+  cloudOwner      String        @default("Client Vercel + AWS Account")
+  milestones      Milestone[]
+  workflowLogs    WorkflowLog[]
+  createdAt       DateTime      @default(now())
+}
+
+model Milestone {
+  id        String        @id @default(cuid())
+  projectId String
+  project   ClientProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title     String
+  phase     String
+  status    String        // COMPLETED, IN_PROGRESS, UPCOMING
+  dueDate   String
+  order     Int           @default(0)
+}
+
+model WorkflowLog {
+  id        String        @id @default(cuid())
+  projectId String
+  project   ClientProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workflow  String
+  status    String        // SUCCESS, HITL_PENDING, FALLBACK_USED, APPROVED
+  latencyMs Int
+  summary   String
+  payload   String?       // Optional JSON summary
+  createdAt DateTime      @default(now())
+}
