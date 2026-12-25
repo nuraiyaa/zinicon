@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 interface RingDef {
@@ -23,7 +23,7 @@ const RINGS: RingDef[] = [
 // Exact Vue 3 Spring parameters extracted from https://thonik.nl/
 const STIFFNESS = 200;
 const DAMPING = 26;
-const DT = 1 / 60;
+const SUBSTEP_DT = 1 / 60;
 const EPSILON = 0.01;
 
 interface SpringVal {
@@ -38,10 +38,11 @@ interface RingSpringState {
   translate: SpringVal;
 }
 
-function stepSpring(s: SpringVal, mass: number): boolean {
+function stepSpring(s: SpringVal, mass: number, dt: number): boolean {
+  // Semi-implicit Euler with exact thonik.nl spring equation, frame-rate independent
   const force = -STIFFNESS * (s.current - s.target) - DAMPING * s.velocity;
-  s.velocity += (force / mass) * DT;
-  s.current += s.velocity * DT;
+  s.velocity += (force / mass) * dt;
+  s.current += s.velocity * dt;
 
   if (Math.abs(s.velocity) < EPSILON && Math.abs(s.current - s.target) < EPSILON) {
     s.current = s.target;
@@ -61,7 +62,6 @@ export function ThonikFloatingNav() {
 
   const [open, setOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [wrapperHovered, setWrapperHovered] = useState(false);
   const [justClosed, setJustClosed] = useState(false);
   const [scrollOffsetP, setScrollOffsetP] = useState(-40);
@@ -72,7 +72,14 @@ export function ThonikFloatingNav() {
   const labelWrapRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const labelInnerRefs = useRef<(HTMLSpanElement | null)[]>([]);
 
-  // Per-ring spring state (size, label scale, label translateY)
+  // Mutable refs so hover & open/close NEVER cause React to overwrite spring DOM styles
+  const openRef = useRef(false);
+  const isDesktopRef = useRef(true);
+  const hoveredIndexRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
   const springsRef = useRef<RingSpringState[]>(
     RINGS.map((r) => ({
       size: { current: 20 * r.index, target: 20 * r.index, velocity: 0 },
@@ -81,26 +88,163 @@ export function ThonikFloatingNav() {
     }))
   );
 
-  const rafRef = useRef<number | null>(null);
-  const closeTimerRef = useRef<number | null>(null);
-
-  const closedBase = isDesktop ? 20 : 15;
-  const openBase = isDesktop ? 130 : 120;
-  const baseSize = open ? openBase : closedBase;
-
-  // Responsive breakpoint (<768 vs >=768, exact thonik.nl rule)
-  useEffect(() => {
-    const updateBp = () => setIsDesktop(window.innerWidth >= 768);
-    updateBp();
-    window.addEventListener("resize", updateBp);
-    return () => window.removeEventListener("resize", updateBp);
+  const applyDom = useCallback(() => {
+    RINGS.forEach((ring, i) => {
+      const sp = springsRef.current[i];
+      const el = ringElRefs.current[i];
+      if (el) {
+        const d = Math.max(0, Math.round(sp.size.current * 100) / 100);
+        el.style.width = `${d}px`;
+        el.style.height = `${d}px`;
+      }
+      const wrap = labelWrapRefs.current[i];
+      if (wrap && !ring.isClose) {
+        const ty = Math.round(sp.translate.current * 100) / 100;
+        wrap.style.transform = `translateY(${ty}px)`;
+      }
+      const inner = labelInnerRefs.current[i];
+      if (inner) {
+        const sc = Math.round(sp.scale.current * 1000) / 1000;
+        inner.style.transform = `scale(${sc})`;
+      }
+    });
   }, []);
+
+  const syncTargetsAndRun = useCallback(() => {
+    const isOpen = openRef.current;
+    const desktop = isDesktopRef.current;
+    const hIdx = hoveredIndexRef.current;
+
+    const closedBase = desktop ? 20 : 15;
+    const openBase = desktop ? 130 : 120;
+    const baseSize = isOpen ? openBase : closedBase;
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const hoverGrow = desktop ? baseSize / 2 : 0; // +10px closed, +65px open on desktop
+    const hoverTranslate = isOpen ? baseSize / 2 / 4 / 1.4 : 0; // ~11.61px at 130px
+
+    RINGS.forEach((ring, i) => {
+      const sp = springsRef.current[i];
+      const shouldGrow = hIdx !== null && ring.index >= hIdx;
+      const isDirectlyHovered = isOpen && hIdx === ring.index;
+
+      sp.size.target = baseSize * ring.index + (shouldGrow ? hoverGrow : 0);
+      sp.scale.target = isDirectlyHovered ? 1.5 : 1;
+      sp.translate.target = isDirectlyHovered && !ring.isClose ? hoverTranslate : 0;
+
+      if (reducedMotion) {
+        sp.size.current = sp.size.target;
+        sp.size.velocity = 0;
+        sp.scale.current = sp.scale.target;
+        sp.scale.velocity = 0;
+        sp.translate.current = sp.translate.target;
+        sp.translate.velocity = 0;
+      }
+    });
+
+    if (reducedMotion) {
+      applyDom();
+      return;
+    }
+
+    if (rafRef.current !== null) return; // Loop already running smoothly — let it seamlessly steer to new targets
+
+    lastTimeRef.current = performance.now();
+
+    const tick = (now: number) => {
+      const prev = lastTimeRef.current ?? now;
+      lastTimeRef.current = now;
+      // Frame-rate independent accumulator clamped to max 33ms so 60Hz/120Hz/144Hz/240Hz feel identical
+      const frameDt = Math.min((now - prev) / 1000, 0.033);
+      let remaining = frameDt > 0 ? frameDt : SUBSTEP_DT;
+      let anyMoving = false;
+
+      while (remaining > 0.0001) {
+        const step = Math.min(remaining, SUBSTEP_DT);
+        anyMoving = false;
+        RINGS.forEach((ring, i) => {
+          const mass = ring.index / 2; // 3.0, 2.5, 2.0, 1.5, 1.0, 0.5
+          const sp = springsRef.current[i];
+          const m1 = stepSpring(sp.size, mass, step);
+          const m2 = stepSpring(sp.scale, mass, step);
+          const m3 = stepSpring(sp.translate, mass, step);
+          if (m1 || m2 || m3) anyMoving = true;
+        });
+        remaining -= step;
+      }
+
+      applyDom();
+
+      if (anyMoving) {
+        rafRef.current = requestAnimationFrame(tick);
+      } else {
+        rafRef.current = null;
+        lastTimeRef.current = null;
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  }, [applyDom]);
+
+  // Initial mount sizing + responsive breakpoint (<768 vs >=768)
+  useEffect(() => {
+    const updateBp = (snap = false) => {
+      const desktop = window.innerWidth >= 768;
+      isDesktopRef.current = desktop;
+      setIsDesktop(desktop);
+
+      if (snap) {
+        const initBase = desktop ? 20 : 15;
+        RINGS.forEach((ring, i) => {
+          const d = initBase * ring.index;
+          springsRef.current[i].size = { current: d, target: d, velocity: 0 };
+        });
+        applyDom();
+      } else {
+        syncTargetsAndRun();
+      }
+    };
+
+    updateBp(true);
+    const onResize = () => updateBp(false);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    };
+  }, [applyDom, syncTargetsAndRun]);
+
+  // Re-apply label transforms right after open state mounts the label DOM nodes
+  useEffect(() => {
+    openRef.current = open;
+    syncTargetsAndRun();
+    applyDom();
+  }, [open, applyDom, syncTargetsAndRun]);
 
   // Close menu on route change
   useEffect(() => {
+    openRef.current = false;
+    hoveredIndexRef.current = null;
     setOpen(false);
-    setHoveredIndex(null);
-  }, [pathname]);
+    syncTargetsAndRun();
+  }, [pathname, syncTargetsAndRun]);
+
+  const triggerClose = useCallback(() => {
+    openRef.current = false;
+    hoveredIndexRef.current = null;
+    setOpen(false);
+    setJustClosed(true);
+    syncTargetsAndRun();
+
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => {
+      setJustClosed(false);
+    }, 300);
+  }, [syncTargetsAndRun]);
 
   // Escape key closes open menu
   useEffect(() => {
@@ -112,8 +256,7 @@ export function ThonikFloatingNav() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, triggerClose]);
 
   // Exact thonik.nl scroll behavior + 10-frame scroll velocity lag
   useEffect(() => {
@@ -177,113 +320,13 @@ export function ThonikFloatingNav() {
     };
   }, [pathname]);
 
-  // Update spring targets whenever open, baseSize, or hoveredIndex changes
-  useEffect(() => {
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const hoverGrow = isDesktop ? baseSize / 2 : 0; // +10px closed, +65px open on desktop
-    const hoverTranslate = open ? baseSize / 2 / 4 / 1.4 : 0; // ~11.61px at 130px
-
-    RINGS.forEach((ring, i) => {
-      const sp = springsRef.current[i];
-      const shouldGrow = hoveredIndex !== null && ring.index >= hoveredIndex;
-      const isDirectlyHovered = open && hoveredIndex === ring.index;
-
-      sp.size.target = baseSize * ring.index + (shouldGrow ? hoverGrow : 0);
-      sp.scale.target = isDirectlyHovered ? 1.5 : 1;
-      sp.translate.target = isDirectlyHovered && !ring.isClose ? hoverTranslate : 0;
-
-      if (reducedMotion) {
-        sp.size.current = sp.size.target;
-        sp.size.velocity = 0;
-        sp.scale.current = sp.scale.target;
-        sp.scale.velocity = 0;
-        sp.translate.current = sp.translate.target;
-        sp.translate.velocity = 0;
-      }
-    });
-
-    const applyDom = () => {
-      RINGS.forEach((ring, i) => {
-        const sp = springsRef.current[i];
-        const el = ringElRefs.current[i];
-        if (el) {
-          const d = Math.max(0, Math.round(sp.size.current * 100) / 100);
-          el.style.width = `${d}px`;
-          el.style.height = `${d}px`;
-        }
-        const wrap = labelWrapRefs.current[i];
-        if (wrap && !ring.isClose) {
-          const ty = Math.round(sp.translate.current * 100) / 100;
-          wrap.style.transform = `translateY(${ty}px)`;
-        }
-        const inner = labelInnerRefs.current[i];
-        if (inner) {
-          const sc = Math.round(sp.scale.current * 1000) / 1000;
-          inner.style.transform = `scale(${sc})`;
-        }
-      });
-    };
-
-    if (reducedMotion) {
-      applyDom();
-      return;
-    }
-
-    const animate = () => {
-      let anyMoving = false;
-      RINGS.forEach((ring, i) => {
-        const mass = ring.index / 2; // Exact thonik.nl: 3.0, 2.5, 2.0, 1.5, 1.0, 0.5
-        const sp = springsRef.current[i];
-        const m1 = stepSpring(sp.size, mass);
-        const m2 = stepSpring(sp.scale, mass);
-        const m3 = stepSpring(sp.translate, mass);
-        if (m1 || m2 || m3) anyMoving = true;
-      });
-
-      applyDom();
-
-      if (anyMoving) {
-        rafRef.current = requestAnimationFrame(animate);
-      } else {
-        rafRef.current = null;
-      }
-    };
-
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-  }, [open, baseSize, hoveredIndex, isDesktop]);
-
-  useEffect(() => {
-    return () => {
-      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-    };
-  }, []);
-
-  const triggerClose = () => {
-    setOpen(false);
-    setHoveredIndex(null);
-    setJustClosed(true);
-    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(() => {
-      setJustClosed(false);
-    }, 300);
-  };
-
   const handleRingClick = (e: React.MouseEvent, ring: RingDef) => {
     e.stopPropagation();
-    if (!open) {
+    if (!openRef.current) {
+      openRef.current = true;
+      hoveredIndexRef.current = null;
       setOpen(true);
-      setHoveredIndex(null);
+      syncTargetsAndRun();
       return;
     }
     if (ring.isClose) {
@@ -298,17 +341,14 @@ export function ThonikFloatingNav() {
     }
   };
 
-  // Closed hover swaps Brown ↔ White cleanly (exact thonik.nl md:invert spirit, pure Brown & White)
+  const closedBase = isDesktop ? 20 : 15;
+  const openBase = isDesktop ? 130 : 120;
   const swapClosedColors = !open && !justClosed && wrapperHovered && isDesktop;
-
-  // Exact thonik.nl vertical shift formula:
-  // Open: baseSize * -0.5 (-65px desktop / -60px mobile)
-  // Closed: scrollOffsetP + closedBase * -3 (-100px at top of /, -60px scrolled, -100px at bottom)
   const containerTranslateY = open ? openBase * -0.5 : scrollOffsetP + closedBase * -3;
 
-  const labelBandHeight = openBase / 2;     // 65px desktop, 60px mobile
-  const labelFontSize = openBase / 5.5;     // 23.6364px desktop, 21.8182px mobile
-  const closeIconSize = openBase / 3.5;     // 37.1429px desktop, 34.2857px mobile
+  const labelBandHeight = openBase / 2;
+  const labelFontSize = openBase / 5.5;
+  const closeIconSize = openBase / 3.5;
 
   return (
     <div
@@ -322,13 +362,13 @@ export function ThonikFloatingNav() {
       aria-label="Site navigation"
     >
       <div className="flex h-full w-full -translate-y-4 items-end justify-center text-center">
-        {/* Ring stack */}
         <div
           className="relative z-10"
           onMouseEnter={() => setWrapperHovered(true)}
           onMouseLeave={() => {
             setWrapperHovered(false);
-            setHoveredIndex(null);
+            hoveredIndexRef.current = null;
+            syncTargetsAndRun();
           }}
         >
           <div
@@ -350,7 +390,10 @@ export function ThonikFloatingNav() {
                   }}
                   type="button"
                   onClick={(e) => handleRingClick(e, ring)}
-                  onMouseEnter={() => setHoveredIndex(ring.index)}
+                  onMouseEnter={() => {
+                    hoveredIndexRef.current = ring.index;
+                    syncTargetsAndRun();
+                  }}
                   aria-label={
                     !open
                       ? "Open navigation menu"
@@ -362,8 +405,7 @@ export function ThonikFloatingNav() {
                   tabIndex={!open && idx !== 0 ? -1 : 0}
                   className="pointer-events-auto absolute left-0 top-0 flex -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#622C14]"
                   style={{
-                    width: `${closedBase * ring.index}px`,
-                    height: `${closedBase * ring.index}px`,
+                    /* IMPORTANT: width/height are managed exclusively by the rAF spring via ref so React re-renders never snap/reset them */
                     backgroundColor: showBrown ? "var(--thonik-brown)" : "var(--thonik-white)",
                     color: showBrown ? "var(--thonik-white)" : "var(--thonik-brown)",
                     transition: "background-color 100ms ease-in-out, color 100ms ease-in-out",
@@ -432,7 +474,6 @@ export function ThonikFloatingNav() {
           </div>
         </div>
 
-        {/* Exact thonik.nl "menu" label (hidden at page bottom so it never clashes with footer) */}
         <div
           className={`pointer-events-none absolute -translate-y-1 font-bold lowercase transition-opacity duration-150 ${
             open || atBottom ? "opacity-0" : "opacity-100 delay-300"
