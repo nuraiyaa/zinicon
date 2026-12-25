@@ -132,16 +132,16 @@ export function YourCreativeHero() {
           </div>
         </div>
 
-        {/* Centered Hero Subcopy (exact 32px, line-height 1.1, margin-bottom 100px) */}
+        {/* Centered Hero Subcopy (lifted cleanly above concentric menu with subtle frosted legibility backing) */}
         <div
-          className="relative z-[2] mx-auto mb-[72px] max-w-[720px] text-center transition-all duration-1000 md:mb-[110px]"
+          className="relative z-[2] mx-auto mb-[155px] max-w-[760px] rounded-[20px] bg-[#F8F7F5]/75 px-[24px] py-[14px] text-center backdrop-blur-[4px] transition-all duration-1000 md:mb-[185px]"
           style={{
             opacity: mounted ? 1 : 0,
             transform: mounted ? "translateY(0)" : "translateY(22px)",
             transitionDelay: "350ms",
           }}
         >
-          <h1 className="text-[24px] font-normal leading-[1.12] tracking-[-0.015em] text-[#242222] sm:text-[32px]">
+          <h1 className="text-[24px] font-normal leading-[1.15] tracking-[-0.015em] text-[#242222] sm:text-[32px]">
             An independent digital agency building websites, custom software &amp; AI automation.
             We solve the complicated.
           </h1>

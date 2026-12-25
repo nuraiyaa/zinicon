@@ -56,8 +56,9 @@ export function HeroRibbon3D() {
         const u = (i / count) * 2 - 1; // -1 to 1
         const x = u * 8.2;
         const y =
-          Math.sin(u * 2.8 + t * 0.75) * 1.45 +
-          Math.cos(u * 4.5 - t * 0.55) * 0.55;
+          0.55 +
+          Math.sin(u * 2.8 + t * 0.75) * 1.15 +
+          Math.cos(u * 4.5 - t * 0.55) * 0.42;
         const z =
           Math.cos(u * 2.4 + t * 0.65) * 1.65 +
           Math.sin(u * 3.8 + t * 0.4) * 0.45;
@@ -95,8 +96,9 @@ export function HeroRibbon3D() {
         const u = (i / count) * 2 - 1;
         const x = u * 8.4;
         const y =
-          Math.cos(u * 2.5 - t * 0.6) * 1.35 -
-          Math.sin(u * 3.9 + t * 0.5) * 0.4;
+          0.55 +
+          Math.cos(u * 2.5 - t * 0.6) * 1.05 -
+          Math.sin(u * 3.9 + t * 0.5) * 0.35;
         const z =
           Math.sin(u * 2.2 - t * 0.55) * 1.4 - 0.6;
         pts.push(new THREE.Vector3(x, y, z));
