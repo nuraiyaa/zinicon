@@ -279,35 +279,47 @@ export function HeroRibbon3D() {
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
-    // 3 strictly monotonic, wide-radius 3D S-curves (radius of curvature >> tube radius -> ZERO pinch/kink ever!)
+    // Exact V1-Draft.mp4 paths mapped to frustum (width ~15.2: -7.6..+7.6, height ~9.5: -4.75..+4.75)
     const paths = [
-      // Color 1: Left-Top -> graceful S-swoop -> exits Right-Top
+      // Ribbon 1: Enters Top (x≈35%) -> drops down -> wide CCW cursive loop -> crosses behind -> exits Bottom (x≈42%)
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-14.2, 4.4, -0.8),
-        new THREE.Vector3(-6.8, 1.4, 1.2),
-        new THREE.Vector3(-1.0, -2.0, 2.0),
-        new THREE.Vector3(5.2, -0.2, 1.4),
-        new THREE.Vector3(14.2, 3.6, -0.6),
+        new THREE.Vector3(-2.3, 6.2, 0.8),
+        new THREE.Vector3(-2.7, 1.4, 1.1),
+        new THREE.Vector3(-2.4, -2.3, 1.2),
+        new THREE.Vector3(1.2, -2.7, 0.8),
+        new THREE.Vector3(3.7, -0.4, 0.2),
+        new THREE.Vector3(2.8, 2.7, -0.6),
+        new THREE.Vector3(-0.2, 1.6, -1.2),
+        new THREE.Vector3(-1.3, -1.8, -1.1),
+        new THREE.Vector3(-1.2, -6.4, -0.8),
       ]),
-      // Color 2: Right-Top -> glides smoothly across -> exits Left-Bottom
+      // Ribbon 2: Enters Top-Left -> left C-bend -> swings up-right in front -> sweeps down-right trough -> exits Right lower-third
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(14.2, 3.6, -0.6),
-        new THREE.Vector3(6.8, 0.4, 1.1),
-        new THREE.Vector3(0.8, -2.0, 2.1),
-        new THREE.Vector3(-5.4, 0.8, 1.4),
-        new THREE.Vector3(-14.2, -3.6, -0.8),
+        new THREE.Vector3(-6.4, 6.2, -0.6),
+        new THREE.Vector3(-4.6, 2.8, -0.8),
+        new THREE.Vector3(-6.5, -0.4, -0.9),
+        new THREE.Vector3(-5.0, -2.2, 0.4),
+        new THREE.Vector3(-2.2, 2.2, 1.4),
+        new THREE.Vector3(0.8, -0.8, 1.1),
+        new THREE.Vector3(3.4, -3.5, 0.7),
+        new THREE.Vector3(6.6, -2.4, 0.4),
+        new THREE.Vector3(9.6, -1.6, 0.2),
       ]),
-      // Color 3: Left-Bottom -> rises smoothly in a wide monotonic arch -> exits Right-Bottom
+      // Ribbon 3: Enters Upper-Right -> tall top-right crest -> plunges to bottom bowl -> lower-left arch -> exits Bottom-Left (x≈33%)
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-14.2, -3.6, -0.8),
-        new THREE.Vector3(-6.4, 0.6, 1.3),
-        new THREE.Vector3(0.2, 2.2, 2.1),
-        new THREE.Vector3(6.6, -0.4, 1.2),
-        new THREE.Vector3(14.2, -3.4, -0.8),
+        new THREE.Vector3(9.6, 2.5, 0.4),
+        new THREE.Vector3(6.6, 3.6, 0.8),
+        new THREE.Vector3(4.2, 2.6, 1.0),
+        new THREE.Vector3(3.4, -1.0, 1.1),
+        new THREE.Vector3(2.4, -3.6, 0.9),
+        new THREE.Vector3(-0.4, -2.2, 0.7),
+        new THREE.Vector3(-1.6, -1.6, 0.5),
+        new THREE.Vector3(-2.4, -3.4, 0.2),
+        new THREE.Vector3(-2.6, -6.4, 0.0),
       ]),
     ];
 
-    // 3 luminous subsurface-clay color palettes (rich, soft, zero harsh shadows, aligned with Zinicon's White/Brown/Warm-Stone world)
+    // 3 luminous subsurface-clay color palettes aligned with Zinicon's White / Brown / Warm-Stone world
     const palettes = [
       {
         // 1: Soft Warm Terracotta / Coral-Peach
@@ -324,7 +336,7 @@ export function HeroRibbon3D() {
         rim: 0xf6e6db,
       },
       {
-        // 3: Luminous Warm Alabaster-Sage / Soft Stone
+        // 3: Luminous Warm Sand-Stone
         base: 0xcfc4b8,
         shadow: 0xa6988a,
         highlight: 0xffffff,
@@ -332,7 +344,8 @@ export function HeroRibbon3D() {
       },
     ];
 
-    const TUBE_RADIUS = 1.48;
+    // Exact ~108px diameter at 1280x800 (13.5% of 800px viewport height, matching yourcreative.com.au)
+    const TUBE_RADIUS = 0.68;
 
     const ribbons = paths.map((curve, idx) => {
       const p = palettes[idx];
@@ -357,8 +370,8 @@ export function HeroRibbon3D() {
     let pointerX = 0;
     let pointerY = 0;
     const onPointerMove = (e: PointerEvent) => {
-      pointerX = (e.clientX / window.innerWidth - 0.5) * 0.4;
-      pointerY = (e.clientY / window.innerHeight - 0.5) * 0.3;
+      pointerX = (e.clientX / window.innerWidth - 0.5) * 0.35;
+      pointerY = (e.clientY / window.innerHeight - 0.5) * 0.25;
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
 
@@ -375,13 +388,11 @@ export function HeroRibbon3D() {
     });
     resizeObserver.observe(container);
 
-    // Seamless baton-pass timing:
-    // Each leg lasts 4.8s; each ribbon stays active for 5.8s so the next color emerges
-    // from the exact exit edge right as the previous ribbon finishes hiding!
-    const LEG_DURATION = 4.8;
-    const ACTIVE_WINDOW = 5.8;
+    // Exact 9-second full loop (3.0s per leg, 3.85s active window -> ~0.85s handoff overlap)
+    const LEG_DURATION = 3.0;
+    const ACTIVE_WINDOW = 3.85;
     const TOTAL_CYCLE = LEG_DURATION * ribbons.length;
-    const START_OFFSET = 1.4;
+    const START_OFFSET = 0.65;
 
     const clock = new THREE.Clock();
     let frameId = 0;
