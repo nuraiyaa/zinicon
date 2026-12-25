@@ -279,39 +279,31 @@ export function HeroRibbon3D() {
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
-    // 3 well-spaced off-screen relay anchors (ZERO hairpin folds!)
-    const TOP_LEFT = new THREE.Vector3(-13.5, 5.2, -0.8);
-    const TOP_RIGHT = new THREE.Vector3(13.5, 4.8, -0.6);
-    const BOTTOM_LEFT = new THREE.Vector3(-13.5, -5.2, -0.8);
-
-    // 3 wide, graceful, monotonic 3D S-curves with zero self-intersection
+    // 3 strictly monotonic, wide-radius 3D S-curves (radius of curvature >> tube radius -> ZERO pinch/kink ever!)
     const paths = [
-      // Color 1: Top-Left -> swoops smoothly down-left, arches through center -> exits Top-Right
+      // Color 1: Left-Top -> graceful S-swoop -> exits Right-Top
       new THREE.CatmullRomCurve3([
-        TOP_LEFT.clone(),
-        new THREE.Vector3(-7.0, 1.8, 1.2),
-        new THREE.Vector3(-2.4, -2.4, 2.0),
-        new THREE.Vector3(3.2, -0.6, 1.4),
-        new THREE.Vector3(8.0, 2.6, 0.6),
-        TOP_RIGHT.clone(),
+        new THREE.Vector3(-14.2, 4.4, -0.8),
+        new THREE.Vector3(-6.8, 1.4, 1.2),
+        new THREE.Vector3(-1.0, -2.0, 2.0),
+        new THREE.Vector3(5.2, -0.2, 1.4),
+        new THREE.Vector3(14.2, 3.6, -0.6),
       ]),
-      // Color 2: Top-Right -> glides down-right, sweeps across center-bottom -> exits Bottom-Left
+      // Color 2: Right-Top -> glides smoothly across -> exits Left-Bottom
       new THREE.CatmullRomCurve3([
-        TOP_RIGHT.clone(),
-        new THREE.Vector3(7.6, 1.4, 1.0),
-        new THREE.Vector3(2.8, -1.8, 2.1),
-        new THREE.Vector3(-2.6, 0.8, 1.5),
-        new THREE.Vector3(-8.2, -2.4, 0.4),
-        BOTTOM_LEFT.clone(),
+        new THREE.Vector3(14.2, 3.6, -0.6),
+        new THREE.Vector3(6.8, 0.4, 1.1),
+        new THREE.Vector3(0.8, -2.0, 2.1),
+        new THREE.Vector3(-5.4, 0.8, 1.4),
+        new THREE.Vector3(-14.2, -3.6, -0.8),
       ]),
-      // Color 3: Bottom-Left -> rises smoothly across center, curves gently up-left -> exits Top-Left
+      // Color 3: Left-Bottom -> rises smoothly in a wide monotonic arch -> exits Right-Bottom
       new THREE.CatmullRomCurve3([
-        BOTTOM_LEFT.clone(),
-        new THREE.Vector3(-6.2, -2.6, 1.3),
-        new THREE.Vector3(0.4, -0.4, 2.2),
-        new THREE.Vector3(2.2, 2.4, 1.4),
-        new THREE.Vector3(-5.8, 3.8, 0.5),
-        TOP_LEFT.clone(),
+        new THREE.Vector3(-14.2, -3.6, -0.8),
+        new THREE.Vector3(-6.4, 0.6, 1.3),
+        new THREE.Vector3(0.2, 2.2, 2.1),
+        new THREE.Vector3(6.6, -0.4, 1.2),
+        new THREE.Vector3(14.2, -3.4, -0.8),
       ]),
     ];
 
@@ -355,7 +347,7 @@ export function HeroRibbon3D() {
         },
       });
 
-      const seamless = createSeamlessTubeMesh(84, 32, material);
+      const seamless = createSeamlessTubeMesh(144, 40, material);
       seamless.mesh.visible = false;
       scene.add(seamless.mesh);
 
