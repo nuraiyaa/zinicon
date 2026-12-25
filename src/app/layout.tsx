@@ -8,7 +8,7 @@ import { ThonikFloatingNav } from "@/components/ThonikFloatingNav";
 const circularFallback = Plus_Jakarta_Sans({
   variable: "--font-circular",
   subsets: ["latin"],
-  weight: ["300", "400", "700"],
+  weight: ["300", "400", "600", "700", "800"],
   display: "swap",
 });
 
