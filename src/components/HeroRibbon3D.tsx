@@ -4,9 +4,9 @@ import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
 
 /**
- * Procedural 3D undulating sculpted ribbon weaving behind the Hero wordmark & headline,
- * matching yourcreative.com.au's looping 3D ribbon reel in Zinicon's Brown (#622C14),
- * Warm Terracotta (#DA7E57), and Charcoal (#242222) palette over #F8F7F5.
+ * Plush, soft-lit 3D organic sculptural tube with rounded end-caps,
+ * matching https://yourcreative.com.au/'s looping hero 3D worm/ribbon animation
+ * (luminous soft satin-clay finish shifting gently across warm Zinicon sand, caramel & terracotta-brown tones).
  */
 export function HeroRibbon3D() {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -19,8 +19,8 @@ export function HeroRibbon3D() {
     const height = container.clientHeight || 800;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
-    camera.position.set(0, 0, 9.5);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+    camera.position.set(0, 0, 13.5);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -30,91 +30,87 @@ export function HeroRibbon3D() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
     container.appendChild(renderer.domElement);
 
-    // Warm studio lighting
-    const ambient = new THREE.AmbientLight(0xffffff, 1.15);
-    scene.add(ambient);
+    // Bright, airy, soft studio lighting (gives the plush translucent-clay look from yourcreative.com.au)
+    const hemi = new THREE.HemisphereLight(0xfffaf5, 0xe8d9ce, 1.45);
+    scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.7);
-    keyLight.position.set(6, 7, 8);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(6, 9, 10);
     scene.add(keyLight);
 
-    const warmFill = new THREE.PointLight(0xda7e57, 3.2, 24);
-    warmFill.position.set(-5, -2, 6);
-    scene.add(warmFill);
+    const softFill = new THREE.DirectionalLight(0xfff1e6, 0.9);
+    softFill.position.set(-8, -4, 8);
+    scene.add(softFill);
 
-    const rimLight = new THREE.PointLight(0x622c14, 2.8, 22);
-    rimLight.position.set(5, -4, 4);
+    const rimLight = new THREE.PointLight(0xffffff, 1.2, 30);
+    rimLight.position.set(2, 5, -6);
     scene.add(rimLight);
 
-    // Sculpted undulating organic tube curve
+    // Plush satin-clay material (soft highlights, never harsh plastic black)
+    const material = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(0xd4a386),
+      emissive: new THREE.Color(0x622c14),
+      emissiveIntensity: 0.08,
+      metalness: 0.02,
+      roughness: 0.34,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.28,
+      sheen: 0.85,
+      sheenRoughness: 0.55,
+      sheenColor: new THREE.Color(0xfff4eb),
+    });
+
+    const TUBE_RADIUS = 1.42;
+
+    // Organic looping S-curve entering from top-left, swooping down & sweeping gracefully toward center
     const buildCurve = (t: number) => {
       const pts: THREE.Vector3[] = [];
-      const count = 42;
+      const count = 34;
       for (let i = 0; i <= count; i++) {
-        const u = (i / count) * 2 - 1; // -1 to 1
-        const x = u * 8.2;
+        const u = i / count; // 0 (top-left entry) -> 1 (floating rounded tip)
+        // Smooth organic sweeping S-path matching yourcreative.com.au's composition
+        const x =
+          -7.8 +
+          u * 10.6 +
+          Math.sin(u * Math.PI * 1.9 - t * 0.55) * 1.75 +
+          Math.cos(t * 0.38) * 0.45 * u;
         const y =
-          0.55 +
-          Math.sin(u * 2.8 + t * 0.75) * 1.15 +
-          Math.cos(u * 4.5 - t * 0.55) * 0.42;
+          4.4 -
+          u * 6.8 +
+          Math.cos(u * Math.PI * 2.1 + t * 0.48) * 1.65 +
+          Math.sin(u * Math.PI * 1.1 - t * 0.35) * 0.9;
         const z =
-          Math.cos(u * 2.4 + t * 0.65) * 1.65 +
-          Math.sin(u * 3.8 + t * 0.4) * 0.45;
+          -1.2 +
+          Math.sin(u * Math.PI * 2.2 + t * 0.42) * 2.1 +
+          Math.cos(u * Math.PI - t * 0.3) * 0.8;
         pts.push(new THREE.Vector3(x, y, z));
       }
       return new THREE.CatmullRomCurve3(pts);
     };
 
-    const material = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0x8e4220),
-      emissive: new THREE.Color(0x2a1006),
-      emissiveIntensity: 0.25,
-      metalness: 0.15,
-      roughness: 0.24,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.18,
-    });
-
-    let tubeGeo = new THREE.TubeGeometry(buildCurve(0), 110, 0.78, 28, false);
+    const initialCurve = buildCurve(0);
+    let tubeGeo = new THREE.TubeGeometry(initialCurve, 96, TUBE_RADIUS, 36, false);
     const tubeMesh = new THREE.Mesh(tubeGeo, material);
     scene.add(tubeMesh);
 
-    // Secondary thinner dark charcoal counterpoint ribbon
-    const material2 = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0x242222),
-      metalness: 0.25,
-      roughness: 0.35,
-      clearcoat: 0.6,
-    });
-
-    const buildCurve2 = (t: number) => {
-      const pts: THREE.Vector3[] = [];
-      const count = 36;
-      for (let i = 0; i <= count; i++) {
-        const u = (i / count) * 2 - 1;
-        const x = u * 8.4;
-        const y =
-          0.55 +
-          Math.cos(u * 2.5 - t * 0.6) * 1.05 -
-          Math.sin(u * 3.9 + t * 0.5) * 0.35;
-        const z =
-          Math.sin(u * 2.2 - t * 0.55) * 1.4 - 0.6;
-        pts.push(new THREE.Vector3(x, y, z));
-      }
-      return new THREE.CatmullRomCurve3(pts);
-    };
-
-    let tubeGeo2 = new THREE.TubeGeometry(buildCurve2(0), 96, 0.36, 20, false);
-    const tubeMesh2 = new THREE.Mesh(tubeGeo2, material2);
-    scene.add(tubeMesh2);
+    // Spherical rounded end-caps so both ends look like a continuous inflated 3D sculpture
+    const capGeo = new THREE.SphereGeometry(TUBE_RADIUS, 32, 32);
+    const startCap = new THREE.Mesh(capGeo, material);
+    const endCap = new THREE.Mesh(capGeo, material);
+    startCap.position.copy(initialCurve.getPoint(0));
+    endCap.position.copy(initialCurve.getPoint(1));
+    scene.add(startCap);
+    scene.add(endCap);
 
     let pointerX = 0;
     let pointerY = 0;
     const onPointerMove = (e: PointerEvent) => {
-      pointerX = (e.clientX / window.innerWidth - 0.5) * 0.35;
-      pointerY = (e.clientY / window.innerHeight - 0.5) * 0.25;
+      pointerX = (e.clientX / window.innerWidth - 0.5) * 0.45;
+      pointerY = (e.clientY / window.innerHeight - 0.5) * 0.35;
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
 
@@ -132,31 +128,39 @@ export function HeroRibbon3D() {
     resizeObserver.observe(container);
 
     const clock = new THREE.Clock();
-    const colorA = new THREE.Color(0x622c14); // Zinicon Mahogany Brown
-    const colorB = new THREE.Color(0xda7e57); // Warm Terracotta Accent
+    // Luminous pastel-to-warm-brown palette (matches yourcreative.com.au's soft color cycling, stayed inside Zinicon's warm brown/cream world)
+    const palette = [
+      new THREE.Color(0xd9a88c), // Soft warm terracotta-latte
+      new THREE.Color(0xe6ccb8), // Luminous sand-cream
+      new THREE.Color(0xc27b56), // Warm sienna-brown
+      new THREE.Color(0xd5c7bd), // Soft stone-taupe
+    ];
+    const tmpColor = new THREE.Color();
     let frameId = 0;
 
     const animate = () => {
       if (!document.hidden) {
         const t = clock.getElapsedTime();
 
-        // Morph primary & secondary ribbons smoothly
-        const nextGeo = new THREE.TubeGeometry(buildCurve(t), 110, 0.78, 28, false);
+        const curve = buildCurve(t);
+        const nextGeo = new THREE.TubeGeometry(curve, 96, TUBE_RADIUS, 36, false);
         tubeMesh.geometry.dispose();
         tubeMesh.geometry = nextGeo;
         tubeGeo = nextGeo;
 
-        const nextGeo2 = new THREE.TubeGeometry(buildCurve2(t), 96, 0.36, 20, false);
-        tubeMesh2.geometry.dispose();
-        tubeMesh2.geometry = nextGeo2;
-        tubeGeo2 = nextGeo2;
+        startCap.position.copy(curve.getPoint(0));
+        endCap.position.copy(curve.getPoint(1));
 
-        // Subtle shift between Zinicon Brown and Terracotta
-        const mix = (Math.sin(t * 0.5) + 1) * 0.5;
-        material.color.copy(colorA).lerp(colorB, mix * 0.65);
+        // Smooth continuous color shift across the 4 warm Zinicon tones
+        const cycle = (t * 0.14) % palette.length;
+        const idxA = Math.floor(cycle);
+        const idxB = (idxA + 1) % palette.length;
+        const frac = cycle - idxA;
+        tmpColor.copy(palette[idxA]).lerp(palette[idxB], frac);
+        material.color.copy(tmpColor);
 
-        camera.position.x += (pointerX * 2.2 - camera.position.x) * 0.04;
-        camera.position.y += (-pointerY * 1.6 - camera.position.y) * 0.04;
+        camera.position.x += (pointerX * 1.4 - camera.position.x) * 0.035;
+        camera.position.y += (-pointerY * 1.1 - camera.position.y) * 0.035;
         camera.lookAt(0, 0, 0);
 
         renderer.render(scene, camera);
@@ -171,9 +175,8 @@ export function HeroRibbon3D() {
       window.removeEventListener("pointermove", onPointerMove);
       resizeObserver.disconnect();
       tubeGeo.dispose();
-      tubeGeo2.dispose();
+      capGeo.dispose();
       material.dispose();
-      material2.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

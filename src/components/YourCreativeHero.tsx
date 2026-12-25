@@ -111,37 +111,35 @@ export function YourCreativeHero() {
         {/* Full-bleed undulating 3D ribbon canvas */}
         <HeroRibbon3D />
 
-        {/* Giant Full-Width Edge-to-Edge Wordmark at Top */}
+        {/* Giant Full-Width Edge-to-Edge Wordmark at Top with TGV at bottom-right baseline */}
         <div
-          className="relative z-[2] pt-[44px] transition-all duration-1000 md:pt-[8px]"
+          className="relative z-[2] pt-[46px] transition-all duration-1000 md:pt-[14px]"
           style={{
             opacity: mounted ? 1 : 0,
             transform: mounted ? "translateY(0)" : "translateY(20px)",
           }}
         >
-          <div className="flex items-center justify-between gap-[16px]">
-            <div className="flex w-full items-center gap-[16px] md:gap-[24px]">
-              <BrandMark className="h-[52px] w-[52px] shrink-0 sm:h-[76px] sm:w-[76px] md:h-[118px] md:w-[118px]" />
-              <div className="select-none font-extrabold leading-[0.88] tracking-[-0.045em] text-[#242222] text-[clamp(3.6rem,13.2vw,11.5rem)]">
-                Zinicon
-                <sup className="ml-[2px] align-super text-[0.22em] font-semibold tracking-normal text-[#622C14]">
-                  TM
-                </sup>
-              </div>
+          <div className="flex w-full items-end gap-[14px] md:gap-[22px]">
+            <BrandMark className="mb-[6px] h-[52px] w-[52px] shrink-0 sm:h-[78px] sm:w-[78px] md:mb-[12px] md:h-[124px] md:w-[124px]" />
+            <div className="flex items-baseline select-none font-extrabold italic leading-[0.86] tracking-[-0.045em] text-[#242222] text-[clamp(3.8rem,14.2vw,12.5rem)]">
+              <span>Zinicon</span>
+              <span className="ml-[6px] not-italic text-[0.14em] font-semibold tracking-[0.04em] text-[#242222] md:ml-[10px]">
+                TGV
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Centered Hero Subcopy (lifted cleanly above concentric menu with subtle frosted legibility backing) */}
+        {/* Centered Hero Subcopy (clean bare text on #F8F7F5 matching yourcreative.com.au, clear of concentric menu) */}
         <div
-          className="relative z-[2] mx-auto mb-[155px] max-w-[760px] rounded-[20px] bg-[#F8F7F5]/75 px-[24px] py-[14px] text-center backdrop-blur-[4px] transition-all duration-1000 md:mb-[185px]"
+          className="relative z-[2] mx-auto mb-[155px] max-w-[740px] px-[16px] text-center transition-all duration-1000 md:mb-[175px]"
           style={{
             opacity: mounted ? 1 : 0,
             transform: mounted ? "translateY(0)" : "translateY(22px)",
             transitionDelay: "350ms",
           }}
         >
-          <h1 className="text-[24px] font-normal leading-[1.15] tracking-[-0.015em] text-[#242222] sm:text-[32px]">
+          <h1 className="text-[24px] font-normal leading-[1.14] tracking-[-0.015em] text-[#242222] sm:text-[32px]">
             An independent digital agency building websites, custom software &amp; AI automation.
             We solve the complicated.
           </h1>
