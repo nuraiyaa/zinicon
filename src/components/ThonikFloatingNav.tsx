@@ -119,10 +119,6 @@ export function ThonikFloatingNav() {
     const openBase = desktop ? 130 : 120;
     const baseSize = isOpen ? openBase : closedBase;
 
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
     const hoverGrow = desktop ? baseSize / 2 : 0; // +10px closed, +65px open on desktop
     const hoverTranslate = isOpen ? baseSize / 2 / 4 / 1.4 : 0; // ~11.61px at 130px
 
@@ -134,21 +130,7 @@ export function ThonikFloatingNav() {
       sp.size.target = baseSize * ring.index + (shouldGrow ? hoverGrow : 0);
       sp.scale.target = isDirectlyHovered ? 1.5 : 1;
       sp.translate.target = isDirectlyHovered && !ring.isClose ? hoverTranslate : 0;
-
-      if (reducedMotion) {
-        sp.size.current = sp.size.target;
-        sp.size.velocity = 0;
-        sp.scale.current = sp.scale.target;
-        sp.scale.velocity = 0;
-        sp.translate.current = sp.translate.target;
-        sp.translate.velocity = 0;
-      }
     });
-
-    if (reducedMotion) {
-      applyDom();
-      return;
-    }
 
     if (rafRef.current !== null) return; // Loop already running smoothly — let it seamlessly steer to new targets
 
