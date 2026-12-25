@@ -29,20 +29,30 @@ export async function POST(request: Request) {
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const referenceCode = `ZIN-2026-${randomSuffix}`;
 
-    const inquiry = await prisma.inquiry.create({
-      data: {
-        referenceCode,
-        name: parsed.data.name.trim(),
-        email: parsed.data.email.trim().toLowerCase(),
-        company: parsed.data.company?.trim() || null,
-        services: JSON.stringify(parsed.data.services),
-        budgetRange: parsed.data.budgetRange,
-        timeline: parsed.data.timeline,
-        message: parsed.data.message.trim(),
-        estimatedMin: parsed.data.estimatedMin ?? null,
-        estimatedMax: parsed.data.estimatedMax ?? null,
-      },
-    });
+    let savedId = referenceCode;
+    let savedCreatedAt: Date = new Date();
+
+    try {
+      const inquiry = await prisma.inquiry.create({
+        data: {
+          referenceCode,
+          name: parsed.data.name.trim(),
+          email: parsed.data.email.trim().toLowerCase(),
+          company: parsed.data.company?.trim() || null,
+          services: JSON.stringify(parsed.data.services),
+          budgetRange: parsed.data.budgetRange,
+          timeline: parsed.data.timeline,
+          message: parsed.data.message.trim(),
+          estimatedMin: parsed.data.estimatedMin ?? null,
+          estimatedMax: parsed.data.estimatedMax ?? null,
+        },
+      });
+      savedId = inquiry.id;
+      savedCreatedAt = inquiry.createdAt;
+    } catch (dbErr) {
+      // On serverless hosts (Vercel/Netlify) with read-only SQLite, continue gracefully to webhook
+      console.warn("Prisma write skipped (configure PostgreSQL or N8N_WEBHOOK_URL for persistence):", dbErr);
+    }
 
     // Optional live n8n webhook dispatch when configured
     const webhookUrl = process.env.N8N_WEBHOOK_URL;
@@ -52,14 +62,14 @@ export async function POST(request: Request) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           event: "zinicon.inquiry.created",
-          referenceCode: inquiry.referenceCode,
-          name: inquiry.name,
-          email: inquiry.email,
-          company: inquiry.company,
+          referenceCode,
+          name: parsed.data.name.trim(),
+          email: parsed.data.email.trim().toLowerCase(),
+          company: parsed.data.company?.trim() || null,
           services: parsed.data.services,
-          budgetRange: inquiry.budgetRange,
-          timeline: inquiry.timeline,
-          message: inquiry.message,
+          budgetRange: parsed.data.budgetRange,
+          timeline: parsed.data.timeline,
+          message: parsed.data.message.trim(),
         }),
       }).catch(() => {
         // Non-blocking webhook dispatch
@@ -68,10 +78,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       {
-        id: inquiry.id,
-        referenceCode: inquiry.referenceCode,
-        status: inquiry.status,
-        createdAt: inquiry.createdAt,
+        id: savedId,
+        referenceCode,
+        status: "NEW",
+        createdAt: savedCreatedAt,
       },
       { status: 201 }
     );
